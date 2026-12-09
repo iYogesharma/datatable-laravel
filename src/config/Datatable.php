@@ -47,6 +47,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Search mode
+    |--------------------------------------------------------------------------
+    |
+    | How a search value matches a column:
+    | 'contains'    LIKE '%value%'  matches anywhere (default, reads every row)
+    | 'starts_with' LIKE 'value%'   matches from the start, can use an index
+    |
+    */
+
+    'search_mode' => env('DATATABLE_SEARCH_MODE', 'contains'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Export
     |--------------------------------------------------------------------------
     |
