@@ -328,6 +328,21 @@ trait HasQueryBuilder
     }
 
     /**
+     * LIKE pattern for a search value: % _ and \ typed by the user match literally; config datatable.search_mode
+     * 'starts_with' matches from the start (can use an index), default 'contains' matches anywhere.
+     *
+     * @param mixed $search
+     *
+     * @return string
+     */
+    protected function likeValue($search)
+    {
+        $value = addcslashes((string) $search, '%_\\');
+
+        return config('datatable.search_mode', 'contains') === 'starts_with' ? "{$value}%" : "%{$value}%";
+    }
+
+    /**
      * Apply conditions on query
      * @param array $columns
      *
@@ -337,9 +352,9 @@ trait HasQueryBuilder
     {
         return $this->query->where(function ($q) use ($columns) {
             if (isset($columns[0][2]) && $columns[0][2] === true) {
-                $q->whereRaw("{$columns[0][0]} LIKE ?", ["%{$columns[0][1]}%"]);
+                $q->whereRaw("{$columns[0][0]} LIKE ?", [$this->likeValue($columns[0][1])]);
             } else {
-                $q->where($columns[0][0], 'LIKE', "%{$columns[0][1]}%");
+                $q->where($columns[0][0], 'LIKE', $this->likeValue($columns[0][1]));
             }
             return $this->nestedWheres($q);
         });
@@ -353,7 +368,7 @@ trait HasQueryBuilder
      */
     protected function havingCondition( $columns )
     {
-        $this->query->havingRaw("{$columns[0][0]} LIKE '%{$columns[0][1]}%'");
+        $this->query->havingRaw("{$columns[0][0]} LIKE ?", [$this->likeValue($columns[0][1])]);
 
         $this->nestedHaving();
     }
@@ -376,15 +391,15 @@ trait HasQueryBuilder
 
             if( $andRequest ) {
                 if ($isRaw) {
-                    $q->whereRaw("{$col} LIKE ?", ["%{$search}%"]);
+                    $q->whereRaw("{$col} LIKE ?", [$this->likeValue($search)]);
                 } else {
-                    $q->where($col, 'LIKE', "%{$search}%");
+                    $q->where($col, 'LIKE', $this->likeValue($search));
                 }
             } else {
                 if ($isRaw) {
-                    $q->orWhereRaw("{$col} LIKE ?", ["%{$search}%"]);
+                    $q->orWhereRaw("{$col} LIKE ?", [$this->likeValue($search)]);
                 } else {
-                    $q->orWhere($col, 'LIKE', "%{$search}%");
+                    $q->orWhere($col, 'LIKE', $this->likeValue($search));
                 }
             }
         }
@@ -402,9 +417,9 @@ trait HasQueryBuilder
 
         for ($i = 1; $i < count($this->havingColumns); $i++) {
             if( $andRequest ) {
-                $this->query->havingRaw("{$this->havingColumns[$i][0]} LIKE '%{$this->havingColumns[$i][1]}%'");
+                $this->query->havingRaw("{$this->havingColumns[$i][0]} LIKE ?", [$this->likeValue($this->havingColumns[$i][1])]);
             } else {
-                $this->query->orHavingRaw("{$this->havingColumns[$i][0]} LIKE '%{$this->havingColumns[$i][1]}%'");
+                $this->query->orHavingRaw("{$this->havingColumns[$i][0]} LIKE ?", [$this->likeValue($this->havingColumns[$i][1])]);
             }
         }
     }

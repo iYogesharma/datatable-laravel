@@ -155,15 +155,54 @@ abstract class AbstractDatatable implements DatatableDriverInterface
 
         $this->checkIfQueryIsForSearchingPurpose();
 
-        $this->setTotalDataAndFiltered();
+        // The having fallback changes the query before the page is read: keep the old order there
+        if (!empty($this->havingColumns)) {
+            $this->setTotalDataAndFiltered();
+            $this->preparePage();
+            return true;
+        }
 
+        // Read the page first: when it is the first page and not full, its row count is the total
+        $countQuery = clone $this->query;
+        $this->preparePage();
+        $this->setTotalDataAndFiltered($countQuery);
+
+        return true;
+    }
+
+    /**
+     * Read the requested page
+     *
+     * @return void
+     */
+    protected function preparePage()
+    {
         if ($this->request->getPerPage() === "-1") {
             $this->prepareQueryWithoutOffset();
         } else {
             $this->prepareQueryWithOffsetAndOrderBy();
         }
+    }
 
-        return true;
+    /**
+     * Number of rows the query matches. Skips the count query when the page already read is the first one and is
+     * not full (or is every row), since then the rows read are all the rows.
+     *
+     * @param mixed $query query without offset and limit
+     *
+     * @return int
+     */
+    protected function countRows($query)
+    {
+        if ($this->result !== null && is_countable($this->result) && (int) $this->request->getStart() === 0) {
+            $rows = count($this->result);
+            $perPage = (string) $this->request->getPerPage();
+            if ($perPage === "-1" || $rows < (int) $perPage) {
+                return $rows;
+            }
+        }
+
+        return $query->getCountForPagination();
     }
 
     /**
@@ -187,18 +226,20 @@ abstract class AbstractDatatable implements DatatableDriverInterface
      *
      * @returrn void
      */
-    protected function setTotalDataAndFiltered()
+    protected function setTotalDataAndFiltered($countQuery = null)
     {
+        $countQuery = $countQuery ?? $this->query;
+
         if( ! $this->totalData )
         {
-             $this->totalData =  $this->query->getCountForPagination();
+             $this->totalData =  $this->countRows($countQuery);
 
              $this->totalFiltered =   $this->totalData;
         }
         else
         {
           
-            $this->totalFiltered =  $this->query->getCountForPagination();
+            $this->totalFiltered =  $this->countRows($countQuery);
             if( !$this->totalFiltered )
             {
                 if (!empty($this->havingColumns)) 
