@@ -210,21 +210,17 @@ trait HasQueryBuilder
      * */
     protected function queryColumns()
     {
-        $columns = $this->query->columns;
+        $columns = [];
 
-        foreach( $columns as $k => $column )
+        foreach( $this->query->columns as $column )
         {
-            $columnName  =  $column;
-
             if(gettype($column) === 'object')
             {
-                $columnName  = $column->getValue($this->query->grammar);
-
-                $rawColumns = $this->extractColumnNamesFromSelectRawQuery($columnName);
-
-                unset($columns[$k]);
-                
-                $columns = [...$columns, ...$rawColumns];
+                array_push($columns, ...$this->extractColumnNamesFromSelectRawQuery($column->getValue($this->query->grammar)));
+            }
+            else
+            {
+                $columns[] = $column;
             }
         }
 

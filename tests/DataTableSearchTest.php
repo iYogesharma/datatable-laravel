@@ -79,4 +79,26 @@ class DataTableSearchTest extends TestCase
     {
         $this->assertSame(0, $this->search('%')['recordsFiltered']);
     }
+
+    /** A select with two raw columns, and a plain column after them that the search must still see. */
+    private function twoRawColumns()
+    {
+        return User::select(DB::raw('UPPER(email) as upper_email'), 'id', DB::raw('LOWER(email) as lower_email'), 'name');
+    }
+
+    public function test_global_search_keeps_columns_after_two_raw_columns()
+    {
+        request()->merge(['search' => ['value' => 'Record-7', 'regex' => 'false']]);
+
+        $this->assertSame(1, datatable($this->twoRawColumns())->response()['recordsFiltered']);
+    }
+
+    public function test_column_filter_keeps_columns_after_two_raw_columns()
+    {
+        $columns = request('columns');
+        $columns[0]['search']['value'] = 'Record-7';
+        request()->merge(['columns' => $columns]);
+
+        $this->assertSame(1, datatable($this->twoRawColumns())->response()['recordsFiltered']);
+    }
 }
