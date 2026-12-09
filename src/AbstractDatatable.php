@@ -46,6 +46,13 @@ abstract class AbstractDatatable implements DatatableDriverInterface
      */
     protected $totalFiltered;
 
+    /**
+     * Query without offset and limit, kept for counting after the page is read
+     *
+     * @var mixed
+     */
+    protected $countQuery;
+
 
     /**
      * Holds DatatableRequest Instance
@@ -163,9 +170,10 @@ abstract class AbstractDatatable implements DatatableDriverInterface
         }
 
         // Read the page first: when it is the first page and not full, its row count is the total
-        $countQuery = clone $this->query;
+        $this->countQuery = clone $this->query;
         $this->preparePage();
-        $this->setTotalDataAndFiltered($countQuery);
+        $this->setTotalDataAndFiltered();
+        $this->countQuery = null;
 
         return true;
     }
@@ -226,9 +234,9 @@ abstract class AbstractDatatable implements DatatableDriverInterface
      *
      * @returrn void
      */
-    protected function setTotalDataAndFiltered($countQuery = null)
+    protected function setTotalDataAndFiltered()
     {
-        $countQuery = $countQuery ?? $this->query;
+        $countQuery = $this->countQuery ?? $this->query;
 
         if( ! $this->totalData )
         {
