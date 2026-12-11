@@ -162,13 +162,6 @@ abstract class AbstractDatatable implements DatatableDriverInterface
 
         $this->checkIfQueryIsForSearchingPurpose();
 
-        // The having fallback changes the query before the page is read: keep the old order there
-        if (!empty($this->havingColumns)) {
-            $this->setTotalDataAndFiltered();
-            $this->preparePage();
-            return true;
-        }
-
         // Read the page first: when it is the first page and not full, its row count is the total
         $this->countQuery = clone $this->query;
         $this->preparePage();
@@ -248,16 +241,6 @@ abstract class AbstractDatatable implements DatatableDriverInterface
         {
           
             $this->totalFiltered =  $this->countRows($countQuery);
-            if( !$this->totalFiltered )
-            {
-                if (!empty($this->havingColumns)) 
-                {
-                    $this->query->bindings['where'] = [];
-                    $this->query->wheres = [];
-                    $this->havingCondition($this->havingColumns);
-		            $this->totalFiltered =  $this->query->getCountForPagination();
-                }
-            }
         }
     }
 
@@ -270,13 +253,25 @@ abstract class AbstractDatatable implements DatatableDriverInterface
         //set columns that are searchable
         $this->setWhereColumns();
 
-        if (!empty($this->whereColumns)) {
-            $this->query = $this->condition( $this->whereColumns, false );
+        if (empty($this->havingColumns)) {
+            if (!empty($this->whereColumns)) {
+                $this->query = $this->condition( $this->whereColumns, false );
+            }
+            return;
         }
 
-        if (!empty($this->havingColumns)) {
+        // An aggregate column (SUM …) can only be searched in HAVING. An AND search keeps the plain columns in WHERE
+        // and ANDs the aggregates in HAVING; an OR search ("any column matches") can't be split between WHERE and
+        // HAVING, which would be ANDed, so all of it goes in one HAVING group
+        if ($this->request->isAnd()) {
+            if (!empty($this->whereColumns)) {
+                $this->query = $this->condition( $this->whereColumns, false );
+            }
             $this->havingCondition($this->havingColumns);
+            return;
         }
+
+        $this->havingCondition(array_merge($this->whereColumns, $this->havingColumns));
     }
 
 
