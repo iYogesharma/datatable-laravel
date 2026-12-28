@@ -60,6 +60,22 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Request filters and export
+    |--------------------------------------------------------------------------
+    |
+    | Whether a request may send `filters` (where conditions on any column name
+    | it chooses) and `export=1` (download every row of the query through the
+    | export drivers below). Set false when the app's grids never send them, so
+    | a crafted request can't use them either.
+    |
+    */
+
+    'request_filters' => env('DATATABLE_REQUEST_FILTERS', true),
+
+    'request_export' => env('DATATABLE_REQUEST_EXPORT', true),
+
+    /*
+    |--------------------------------------------------------------------------
     | Export
     |--------------------------------------------------------------------------
     |

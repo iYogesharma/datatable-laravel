@@ -147,6 +147,32 @@ echo Datatable::of(User::query())->addColumns([columnName1=>function($user){
 }...])->init();
 ```
 
+## Request Filters And Export Switches (4.27)
+
+A request may send `filters` (where conditions on any column name) and `export=1` (download every row through
+the export drivers). An app whose grids never send them can switch them off in `config/datatable.php`:
+
+```php
+'request_filters' => env('DATATABLE_REQUEST_FILTERS', true),
+'request_export' => env('DATATABLE_REQUEST_EXPORT', true),
+```
+
+Both default to `true`, so nothing changes unless you set them to `false`.
+
+## Column Search Operators (4.27)
+
+A column search may carry an operator next to its value; without one it is `contains`, as before. Several column
+searches are joined by `operator` (`and` / `or`).
+
+```js
+columns[1][search][value] = 'AB'
+columns[1][search][op]    = 'starts'   // contains | not_contains | is | is_not | starts | ends | empty | not_empty
+operator                  = 'and'
+```
+
+`not_contains`, `is_not` and `empty` also match NULL. `empty` / `not_empty` need no value. Values are bound, and
+`%` / `_` typed by the user match literally.
+
 ## Remove Column
 
 ```php

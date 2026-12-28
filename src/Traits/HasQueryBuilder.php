@@ -50,6 +50,23 @@ trait HasQueryBuilder
      */
     protected $searchColumns = [];
 
+    /**
+     * Operator of each column search (`columns[i][search][op]`), by column name; a column without one is "contains"
+     *
+     * @var array<string, string>
+     */
+    protected $searchOps = [];
+
+    /**
+     * Column search operators a request may send. Left out or unknown: contains, as a plain DataTables request.
+     */
+    public const SEARCH_OPS = ['contains', 'not_contains', 'is', 'is_not', 'starts', 'ends', 'empty', 'not_empty'];
+
+    /**
+     * Operators that need no value
+     */
+    public const VALUELESS_OPS = ['empty', 'not_empty'];
+
     private function identifyQueryColumns()
     {
         $skip  = config('datatable.skip') ?? [];
@@ -135,8 +152,12 @@ trait HasQueryBuilder
                 $this->columns[] = $c['data'];
                 if ($c['searchable'] == 'true') {
                     $this->globalSearchColumns[] = $c['data'];
-                    if( isset($c['search']['value']) && $c['search']['value'] != ''){
-                        $this->searchColumns[$c['data']] = $c['search']['value'];
+                    $op = $c['search']['op'] ?? 'contains';
+                    $op = in_array($op, self::SEARCH_OPS, true) ? $op : 'contains';
+                    $value = $c['search']['value'] ?? '';
+                    if( (is_string($value) || is_numeric($value)) && ($value != '' || in_array($op, self::VALUELESS_OPS, true)) ){
+                        $this->searchColumns[$c['data']] = (string) $value;
+                        $this->searchOps[$c['data']] = $op;
                     }
                 }
             }
@@ -422,7 +443,7 @@ trait HasQueryBuilder
                     if ( $columnName ===  $key)
                     {
                         $this->searchColumns[] = ['name' => $column, 'search' => $search];
-                        $this->setWhereColumn( $column,  $search, false );
+                        $this->setWhereColumn( $column,  $search, false, $this->searchOps[$key] ?? 'contains' );
                     }
                 }
             }
@@ -441,11 +462,11 @@ trait HasQueryBuilder
      * Add a column to the search: a plain column or expression to WHERE, an aggregate to HAVING. Constants and window
      * functions are left out (a constant matches every row or none; a window function can't be filtered here).
      *
-     * whereColumns / havingColumns entries: [sql, search, isRaw, havingReference]
+     * whereColumns / havingColumns entries: [sql, search, isRaw, havingReference, op]
      *
      * @return void
      */
-    protected function setWhereColumn($columnName, $search, $globalSearch = true)
+    protected function setWhereColumn($columnName, $search, $globalSearch = true, $op = 'contains')
     {
         $column = $this->describeColumn($columnName);
 
@@ -463,13 +484,66 @@ trait HasQueryBuilder
         if ($globalSearch && !in_array($column['name'], $this->globalSearchColumns, true)) {
             return;
         }
-
-        if ($column['kind'] === 'aggregate') {
-            $this->havingColumns[] = [$column['having'], $search, true, $column['having']];
+        // An expression with its own ? bindings (selectRaw('... status != ?', [..])) can't be searched: its bindings
+        // stay with the select, so in WHERE / HAVING the placeholders would not line up (SQLSTATE HY093)
+        if ($column['kind'] !== 'identifier' && strpos($this->maskSql($column['expression'], true), '?') !== false) {
             return;
         }
 
-        $this->whereColumns[] = [$column['expression'], $search, $column['kind'] === 'raw', $column['having']];
+        if ($column['kind'] === 'aggregate') {
+            $this->havingColumns[] = [$column['having'], $search, true, $column['having'], $op];
+            return;
+        }
+
+        $this->whereColumns[] = [$column['expression'], $search, $column['kind'] === 'raw', $column['having'], $op];
+    }
+
+    /**
+     * One column search as SQL with its bindings. contains (default) / does not contain / is / is not / starts with /
+     * ends with / is empty / is not empty; "not" ones and empty also match NULL, as a blank cell does on screen.
+     *
+     * @param string $sql column (wrapped) or expression
+     * @param mixed $search
+     * @param string $op
+     *
+     * @return array{0: string, 1: array}
+     */
+    protected function ruleSql(string $sql, $search, string $op): array
+    {
+        $value = addcslashes((string) $search, '%_\\');
+        $blank = "COALESCE(CAST({$sql} AS CHAR), '')";
+
+        switch ($op) {
+            case 'not_contains':
+                return ["({$sql} IS NULL OR {$sql} NOT LIKE ?)", ["%{$value}%"]];
+            case 'is':
+                return ["{$sql} = ?", [(string) $search]];
+            case 'is_not':
+                return ["({$sql} IS NULL OR {$sql} <> ?)", [(string) $search]];
+            case 'starts':
+                return ["{$sql} LIKE ?", ["{$value}%"]];
+            case 'ends':
+                return ["{$sql} LIKE ?", ["%{$value}"]];
+            case 'empty':
+                return ["{$blank} = ''", []];
+            case 'not_empty':
+                return ["{$blank} <> ''", []];
+            default:
+                return ["{$sql} LIKE ?", [$this->likeValue($search)]];
+        }
+    }
+
+    /**
+     * A whereColumns entry as SQL: a plain column wrapped as where() would, an expression as it is
+     *
+     * @return array{0: string, 1: array}
+     */
+    protected function whereEntrySql(array $entry): array
+    {
+        $isRaw = isset($entry[2]) && $entry[2] === true;
+        $sql = $isRaw ? $entry[0] : $this->query->getGrammar()->wrap($entry[0]);
+
+        return $this->ruleSql($sql, $entry[1], $entry[4] ?? 'contains');
     }
 
     /**
@@ -496,11 +570,8 @@ trait HasQueryBuilder
     protected function condition( $columns )
     {
         return $this->query->where(function ($q) use ($columns) {
-            if (isset($columns[0][2]) && $columns[0][2] === true) {
-                $q->whereRaw("{$columns[0][0]} LIKE ?", [$this->likeValue($columns[0][1])]);
-            } else {
-                $q->where($columns[0][0], 'LIKE', $this->likeValue($columns[0][1]));
-            }
+            [$sql, $bindings] = $this->whereEntrySql($columns[0]);
+            $q->whereRaw($sql, $bindings);
             return $this->nestedWheres($q);
         });
     }
@@ -519,8 +590,9 @@ trait HasQueryBuilder
         $sql = [];
         $bindings = [];
         foreach ($columns as $column) {
-            $sql[] = "{$column[3]} LIKE ?";
-            $bindings[] = $this->likeValue($column[1]);
+            [$rule, $values] = $this->ruleSql($column[3], $column[1], $column[4] ?? 'contains');
+            $sql[] = $rule;
+            array_push($bindings, ...$values);
         }
 
         $this->query->havingRaw('(' . implode($glue, $sql) . ')', $bindings);
@@ -538,23 +610,8 @@ trait HasQueryBuilder
         $andRequest = $this->request->isAnd();
 
         for ($i = 1; $i < count($this->whereColumns); $i++) {
-            $col = $this->whereColumns[$i][0];
-            $search = $this->whereColumns[$i][1];
-            $isRaw = isset($this->whereColumns[$i][2]) && $this->whereColumns[$i][2] === true;
-
-            if( $andRequest ) {
-                if ($isRaw) {
-                    $q->whereRaw("{$col} LIKE ?", [$this->likeValue($search)]);
-                } else {
-                    $q->where($col, 'LIKE', $this->likeValue($search));
-                }
-            } else {
-                if ($isRaw) {
-                    $q->orWhereRaw("{$col} LIKE ?", [$this->likeValue($search)]);
-                } else {
-                    $q->orWhere($col, 'LIKE', $this->likeValue($search));
-                }
-            }
+            [$sql, $bindings] = $this->whereEntrySql($this->whereColumns[$i]);
+            $andRequest ? $q->whereRaw($sql, $bindings) : $q->orWhereRaw($sql, $bindings);
         }
         return $q; 
     }
