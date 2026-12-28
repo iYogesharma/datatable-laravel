@@ -133,6 +133,11 @@
          */
         public function isForExport()
         {
+            // An app can stop a request from turning a datatable into a download of every row
+            if (! config('datatable.request_export', true)) {
+                return false;
+            }
+
             return $this->request->input('export') == true;
         }
     
@@ -151,6 +156,11 @@
          */
         public function hasFilters()
         {
+            // An app can stop a request from filtering on any column name it sends
+            if (! config('datatable.request_filters', true)) {
+                return false;
+            }
+
             return $this->request->input('filters')&& !empty($this->request->input('filters'));
         }
     
